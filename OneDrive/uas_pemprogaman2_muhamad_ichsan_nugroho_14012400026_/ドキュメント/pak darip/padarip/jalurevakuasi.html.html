@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Jalur Evakuasi Sederhana</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css">
+
+  <style>
+/* ===============================
+   GLOBAL
+================================ */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+  background: #f4f6f9;
+  color: #333;
+}
+
+/* ===============================
+   HEADER
+================================ */
+header {
+  background: linear-gradient(135deg, #0d6efd, #0a58ca);
+  color: white;
+  padding: 14px 20px;
+  text-align: center;
+  box-shadow: 0 4px 10px rgba(0,0,0,0.15);
+}
+
+header h3 {
+  margin: 0;
+  font-weight: 600;
+}
+
+header small {
+  opacity: 0.9;
+}
+
+/* ===============================
+   LAYOUT
+================================ */
+#map {
+  height: calc(100vh - 70px);
+  width: 100%;
+}
+
+/* ===============================
+   INFO PANEL
+================================ */
+.info-panel {
+  position: absolute;
+  top: 90px;
+  left: 20px;
+  background: white;
+  padding: 15px 18px;
+  border-radius: 12px;
+  box-shadow: 0 10px 25px rgba(0,0,0,0.15);
+  z-index: 999;
+  width: 260px;
+}
+
+.info-panel h4 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  color: #0d6efd;
+}
+
+.info-panel p {
+  margin: 4px 0;
+  font-size: 14px;
+  color: #555;
+}
+
+/* ===============================
+   BUTTON
+================================ */
+button {
+  width: 100%;
+  margin-top: 10px;
+  padding: 10px;
+  border: none;
+  border-radius: 8px;
+  background: #0d6efd;
+  color: white;
+  font-size: 14px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+button:hover {
+  background: #0b5ed7;
+}
+
+/* ===============================
+   LEAFLET CUSTOM
+================================ */
+.leaflet-control-container {
+  font-size: 13px;
+}
+
+.leaflet-routing-container {
+  display: none;
+}
+
+/* ===============================
+   RESPONSIVE
+================================ */
+@media (max-width: 600px) {
+  .info-panel {
+    width: 90%;
+    left: 5%;
+  }
+}
+</style>
+
+</head>
+<body>
+
+<header>
+  <h3>Penentuan Jalur Evakuasi ke Tenda</h3>
+  <small>Klik peta untuk titik awal, jalur otomatis ke tenda terdekat</small>
+</header>
+
+<div class="info-panel">
+  <h4>Informasi Jalur</h4>
+  <label for="disaster-select">Pilih Bencana:</label>
+  <select id="disaster-select">
+    <option value="flood">Banjir</option>
+    <option value="earthquake">Gempa Bumi</option>
+    <option value="fire">Kebakaran</option>
+    <option value="tsunami">Tsunami</option>
+  </select>
+  <label for="distance-input">Jarak Evakuasi Maksimal (km):</label>
+  <input type="number" id="distance-input" value="10" min="1" max="50">
+  <p id="info-status">Klik titik awal untuk mencari tenda terdekat</p>
+  <p id="info-jarak">Jarak: -</p>
+  <p id="info-waktu">Waktu: -</p>
+  <button onclick="resetPeta()">Reset</button>
+</div>
+
+
+
+<div id="map"></div>
+
+<!-- Script -->
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.js"></script>
+
+<script>
+  // Inisialisasi peta
+  const map = L.map('map').setView([-6.200000, 106.816666], 13);
+
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19
+  }).addTo(map);
+
+  // Zona merah (area bencana di pusat Jakarta)
+  const zonaMerah = [
+    [-6.15, 106.75],
+    [-6.15, 106.85],
+    [-6.25, 106.85],
+    [-6.25, 106.75]
+  ];
+
+  L.polygon(zonaMerah, {
+    color: 'red',
+    fillColor: 'red',
+    fillOpacity: 0.3,
+    weight: 2
+  }).addTo(map).bindPopup('Zona Merah - Area Bencana');
+
+  // Lokasi tenda evakuasi di luar area bencana (asumsi bencana di pusat Jakarta)
+  const tendaEvakuasi = [
+    { nama: 'Tenda Evakuasi Ancol', lat: -6.126, lng: 106.845 },
+    { nama: 'Tenda Evakuasi Bogor', lat: -6.595, lng: 106.789 },
+    { nama: 'Tenda Evakuasi Depok', lat: -6.402, lng: 106.794 },
+    { nama: 'Tenda Evakuasi Cibubur', lat: -6.370, lng: 106.889 }
+  ];
+
+  // Tambahkan marker untuk tenda
+  tendaEvakuasi.forEach(tenda => {
+    L.marker([tenda.lat, tenda.lng]).addTo(map)
+      .bindPopup(tenda.nama);
+  });
+
+  // Tanda evakuasi (jalur evakuasi utama)
+  const tandaEvakuasi = [
+    { lat: -6.18, lng: 106.82, text: 'Arah Evakuasi →' },
+    { lat: -6.22, lng: 106.80, text: 'Evakuasi Aman' },
+    { lat: -6.16, lng: 106.78, text: 'Jalur Evakuasi' }
+  ];
+
+  tandaEvakuasi.forEach(tanda => {
+    L.marker([tanda.lat, tanda.lng], {
+      icon: L.divIcon({
+        className: 'evacuation-sign',
+        html: '<div style="background: yellow; color: black; padding: 5px; border-radius: 5px; font-weight: bold;">' + tanda.text + '</div>',
+        iconSize: [100, 30]
+      })
+    }).addTo(map);
+  });
+
+  let titikAwal = null;
+  let titikAkhir = null;
+  let routingControl = null;
+
+  // Klik peta
+  map.on('click', function(e) {
+    if (!titikAwal) {
+      titikAwal = e.latlng;
+      L.marker(titikAwal).addTo(map)
+        .bindPopup('Titik Awal')
+        .openPopup();
+
+      cariTendaTerdekat();
+    }
+  });
+
+ function cariTendaTerdekat() {
+  let tendaTerdekat = null;
+  let jarakMin = Infinity;
+  const maxDistance = parseFloat(document.getElementById('distance-input').value) * 1000; // Convert to meters
+
+  tendaEvakuasi.forEach(tenda => {
+    const jarak = map.distance(titikAwal, [tenda.lat, tenda.lng]);
+    if (jarak < jarakMin && jarak <= maxDistance) {
+      jarakMin = jarak;
+      tendaTerdekat = tenda;
+    }
+  });
+
+  if (tendaTerdekat) {
+    titikAkhir = { lat: tendaTerdekat.lat, lng: tendaTerdekat.lng };
+    L.marker(titikAkhir).addTo(map)
+      .bindPopup(tendaTerdekat.nama)
+      .openPopup();
+
+    buatRute();
+  } else {
+    document.getElementById('info-status').innerText = 'Tidak ada tenda dalam jarak maksimal';
+  }
+}
+
+ function buatRute() {
+  if (routingControl) map.removeControl(routingControl);
+
+  routingControl = L.Routing.control({
+    waypoints: [titikAwal, titikAkhir],
+    router: L.Routing.osrmv1({
+      serviceUrl: 'https://router.project-osrm.org/route/v1',
+      profile: 'car'
+    }),
+    routeWhileDragging: false,
+    addWaypoints: false,
+    show: false
+  })
+  .on('routesfound', function(e) {
+    const route = e.routes[0];
+    const jarak = (route.summary.totalDistance / 1000).toFixed(2);
+    const waktu = (route.summary.totalTime / 60).toFixed(1);
+
+    document.getElementById('info-status').innerText = 'Jalur ke tenda evakuasi ditemukan';
+    document.getElementById('info-jarak').innerText = 'Jarak: ' + jarak + ' km';
+    document.getElementById('info-waktu').innerText = 'Waktu: ' + waktu + ' menit';
+  })
+  .addTo(map);
+}
+  function resetPeta() {
+  location.reload();
+}
+
+</script>
+
+</body>
+</html>
